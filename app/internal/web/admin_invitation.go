@@ -37,6 +37,21 @@ type AdminInvitationPageData struct {
 	Error   string
 }
 
+type AdminPublishPageData struct {
+	Page           PageData
+	Order          *storage.AdminOrder
+	Slug           string
+	PublicURL      string
+	ReviewStatus   string
+	PaymentStatus  string
+	WorkStatus     string
+	CanPublish     bool
+	ActivatedAt    string
+	ExpiresAt      string
+	RenewedAt      string
+	RenewalCount   int64
+}
+
 func (s *Server) getAdminInvitation(w http.ResponseWriter, r *http.Request) (storage.InvitationOrder, storage.InvitationFeatures, bool) {
 	orderNumber := chi.URLParam(r, "orderNumber")
 	if !storage.ValidOrderNumber(orderNumber) {

@@ -64,6 +64,12 @@ type Order struct {
 	DraftVersion           int64          `json:"draft_version"`
 	InvitationReviewStatus string         `json:"invitation_review_status"`
 	InvitationReviewNote   string         `json:"invitation_review_note"`
+	PublishedAt            sql.NullString `json:"published_at"`
+	PaymentCodeCents       int64          `json:"payment_code_cents"`
+	ActivatedAt            sql.NullString `json:"activated_at"`
+	ExpiresAt              sql.NullString `json:"expires_at"`
+	RenewedAt              sql.NullString `json:"renewed_at"`
+	RenewalCount           int64          `json:"renewal_count"`
 }
 
 type OrderStatusHistory struct {

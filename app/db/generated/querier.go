@@ -39,6 +39,10 @@ type Querier interface {
 	GetPaymentByID(ctx context.Context, id int64) (Payment, error)
 	GetPaymentByOrderID(ctx context.Context, orderID int64) (Payment, error)
 	GetPaymentProofForAdmin(ctx context.Context, id int64) (GetPaymentProofForAdminRow, error)
+	GetPublishedMediaBySlug(ctx context.Context, arg GetPublishedMediaBySlugParams) (InvitationMedium, error)
+	// Name queries use the SQLC convention: GetPublishedOrderBySlug, GetPublishedMediaBySlug.
+	// These return ONLY public fields. Do not join to payments/reject_reason/internal_note.
+	GetPublishedOrderBySlug(ctx context.Context, invitationSlug sql.NullString) (GetPublishedOrderBySlugRow, error)
 	GetTemplate(ctx context.Context, id string) (GetTemplateRow, error)
 	GetTemplatePackages(ctx context.Context, templateID string) ([]GetTemplatePackagesRow, error)
 	GetTrackedOrderByCode(ctx context.Context, trackingCode sql.NullString) (GetTrackedOrderByCodeRow, error)

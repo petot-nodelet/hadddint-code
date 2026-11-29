@@ -417,7 +417,12 @@ func (s *Server) renderAdminOrder(w http.ResponseWriter, r *http.Request, order 
 		s.fail(w, "build admin order detail", err)
 		return
 	}
-	s.render(w, r, status, AdminOrderDetailPage(AdminOrderPageData{Page: page, Order: order, Error: message}))
+	audit, err := s.DB.ListOrderAuditEntries(r.Context(), order.ID)
+	if err != nil {
+		s.fail(w, "load admin order audit", err)
+		return
+	}
+	s.render(w, r, status, AdminOrderDetailPage(AdminOrderPageData{Page: page, Order: order, Audit: audit, Error: message}))
 }
 
 func (s *Server) handleAdminOrderNotes(w http.ResponseWriter, r *http.Request) {

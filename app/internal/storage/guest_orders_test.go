@@ -48,6 +48,68 @@ func TestTrackingCodeAndOrderNumberGeneration(t *testing.T) {
 	}
 }
 
+func TestInvitationActivationExpiryAndRenewal(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "lifecycle.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	adminID, err := db.CreateUser(ctx, "Admin", "phase6-admin@example.com", "", "hash", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accessToken, accessHash, err := NewOrderAccessToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = accessToken
+	created, err := db.CreateGuestOrder(ctx, "silver", "S01", "Lifecycle", "lifecycle@example.com", "Ayu & Bayu", accessHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := db.GetGuestOrderByNumber(ctx, created.OrderNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SQL.ExecContext(ctx, `
+		UPDATE orders
+		SET payment_status = 'paid', work_status = 'published',
+		    published_at = CURRENT_TIMESTAMP,
+		    activated_at = CURRENT_TIMESTAMP,
+		    expires_at = datetime(CURRENT_TIMESTAMP, '-1 day')
+		WHERE id = ?`, order.ID); err != nil {
+		t.Fatal(err)
+	}
+	expired, err := db.ExpireDueInvitations(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expired != 1 {
+		t.Fatalf("expired invitations = %d, want 1", expired)
+	}
+	var workStatus, publishedAt string
+	if err := db.SQL.QueryRowContext(ctx, `SELECT work_status, COALESCE(published_at,'') FROM orders WHERE id = ?`, order.ID).Scan(&workStatus, &publishedAt); err != nil {
+		t.Fatal(err)
+	}
+	if workStatus != "expired" || publishedAt != "" {
+		t.Fatalf("expired state = work:%q published:%q", workStatus, publishedAt)
+	}
+	if err := db.RenewInvitation(ctx, order.ID, adminID); err != nil {
+		t.Fatalf("renew expired invitation: %v", err)
+	}
+	var expiresAt, renewedAt string
+	var renewalCount int
+	if err := db.SQL.QueryRowContext(ctx, `SELECT work_status, expires_at, renewed_at, renewal_count FROM orders WHERE id = ?`, order.ID).
+		Scan(&workStatus, &expiresAt, &renewedAt, &renewalCount); err != nil {
+		t.Fatal(err)
+	}
+	if workStatus != "published" || expiresAt == "" || renewedAt == "" || renewalCount != 1 {
+		t.Fatalf("renewed state = work:%q expires:%q renewed:%q count:%d", workStatus, expiresAt, renewedAt, renewalCount)
+	}
+}
+
 func TestCreateGuestOrdersStoresDatabasePriceAndEnforcesEntitlement(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "guest-orders.db"))
@@ -82,8 +144,11 @@ func TestCreateGuestOrdersStoresDatabasePriceAndEnforcesEntitlement(t *testing.T
 		if order.CustomerName != "Private Customer" || order.CustomerContact != "private@example.com" || order.PublicName != "Ayu & Bayu" {
 			t.Fatalf("guest order identity fields = %#v", order)
 		}
-		if order.PriceCents != 15000000 || order.PaymentStatus != "pending_payment" || order.WorkStatus != "waiting_payment" {
+		if order.PriceCents < 15000100 || order.PriceCents > 15000999 || order.PaymentStatus != "pending_payment" || order.WorkStatus != "waiting_payment" {
 			t.Fatalf("guest order state = price:%d payment:%s work:%s", order.PriceCents, order.PaymentStatus, order.WorkStatus)
+		}
+		if order.PaymentCodeCents < 100 || order.PaymentCodeCents > 999 {
+			t.Fatalf("payment reference code = %d, want 100-999", order.PaymentCodeCents)
 		}
 		if len(order.DraftAccessHash) != 32 || !bytes.Equal(order.DraftAccessHash, accessHash) {
 			t.Fatal("order access credential hash was not stored")
@@ -169,6 +234,15 @@ func TestConcurrentPaymentReviewsCommitOnlyOnce(t *testing.T) {
 	if paymentStatus != "verified" || orderPaymentStatus != "paid" || workStatus != "processing" {
 		t.Fatalf("concurrent review left inconsistent states payment=%s order=%s work=%s",
 			paymentStatus, orderPaymentStatus, workStatus)
+	}
+	var activatedAt, expiresAt string
+	if err := db.SQL.QueryRowContext(ctx, `SELECT activated_at, expires_at FROM orders
+		WHERE id = (SELECT order_id FROM payments WHERE id = ?)`, paymentID).
+		Scan(&activatedAt, &expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if activatedAt == "" || expiresAt == "" {
+		t.Fatalf("approved payment did not activate invitation lifecycle: activated=%q expires=%q", activatedAt, expiresAt)
 	}
 	var reviewCount int
 	if err := db.SQL.QueryRowContext(ctx, `SELECT count(*) FROM payment_reviews

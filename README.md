@@ -23,6 +23,11 @@ bukti pembayaran. Konfigurasi dapat diubah dengan environment variable:
 | `APP_ENV` | `development` | Gunakan `production` untuk cookie aman HTTPS |
 | `STATIC_DIR` | `..` | Direktori root aset statis |
 
+`GET /health` mengembalikan `200 ok` jika server dan database dapat diakses,
+serta `503` jika pemeriksaan database gagal. Nilai `APP_ENV` hanya menerima
+`development` atau `production`, dan `SUKAMOTO_ADDR` harus berupa alamat TCP
+yang valid.
+
 Database dimigrasikan otomatis saat aplikasi dimulai. Tailwind hanya dipakai
 untuk membangun CSS saat pengembangan (Node.js 20 dan npm); production cukup
 menjalankan binary Go dan menyajikan `app.css`, tanpa Node.js/npm runtime.
@@ -76,6 +81,16 @@ SUKAMOTO_ADMIN_PASSWORD='password-kuat' /usr/local/go/bin/go run ./cmd/sukamoto-
   lama tetap dipertahankan oleh migrasi.
 
 Pratinjau undangan bersifat privat dan menampilkan draft yang sudah tersimpan.
-Builder belum menerbitkan undangan publik; endpoint publik, RSVP yang
-menyimpan jawaban, dan buku tamu publik belum tersedia. Status review `Siap
-ditinjau` tidak berarti undangan telah dipublikasikan.
+Admin dapat menerbitkan undangan melalui `/admin/orders/{nomor-pesanan}/publish`
+setelah pembayaran lunas dan review bertanda `Siap ditinjau`. Undangan publik
+tersedia pada `/wedding/{slug}`, beserta media dan musik publik yang masih
+terikat pada status publikasi.
+
+Pembayaran QRIS menampilkan gambar QRIS statis SUKAMOTO. RSVP yang menyimpan
+jawaban dan buku tamu publik belum tersedia pada fase saat ini.
+
+Undangan yang dibayar mendapat masa aktif 30 hari sejak aktivasi. Server
+memeriksa undangan kedaluwarsa saat startup dan saat halaman/media publik
+diakses. Undangan kedaluwarsa berubah menjadi status `expired` dan tidak lagi
+ditampilkan. Admin dapat memperpanjang masa aktif melalui detail publikasi
+pesanan; setiap perpanjangan menambah 30 hari dan tercatat dalam audit status.

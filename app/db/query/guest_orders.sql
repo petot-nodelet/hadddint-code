@@ -50,7 +50,10 @@ LEFT JOIN payments AS pay ON pay.order_id = o.id
 LEFT JOIN payment_methods AS pm ON pm.id = pay.payment_method_id
 WHERE (CAST(@search AS TEXT) = ''
        OR COALESCE(o.order_number, '') LIKE '%' || CAST(@search AS TEXT) || '%'
-       OR COALESCE(o.tracking_code, '') LIKE '%' || CAST(@search AS TEXT) || '%')
+       OR COALESCE(o.tracking_code, '') LIKE '%' || CAST(@search AS TEXT) || '%'
+       OR COALESCE(o.customer_name, '') LIKE '%' || CAST(@search AS TEXT) || '%'
+       OR COALESCE(o.customer_contact, '') LIKE '%' || CAST(@search AS TEXT) || '%'
+       OR COALESCE(o.public_name, '') LIKE '%' || CAST(@search AS TEXT) || '%')
   AND (CAST(@payment_status AS TEXT) = '' OR o.payment_status = CAST(@payment_status AS TEXT))
   AND (CAST(@work_status AS TEXT) = '' OR o.work_status = CAST(@work_status AS TEXT))
 ORDER BY o.id DESC
@@ -59,8 +62,8 @@ LIMIT @page_size OFFSET @page_offset;
 -- name: GetAdminOrderByNumber :one
 SELECT o.id, o.order_number, o.tracking_code, o.customer_name, o.customer_contact,
        o.public_name, o.price_cents, o.payment_status, o.work_status, o.public_note,
-       o.internal_note,
-       o.invitation_slug, o.created_at, o.updated_at, p.name AS package_name,
+       o.internal_note, o.invitation_slug, o.invitation_review_status,
+       o.invitation_review_note, o.created_at, o.updated_at, p.name AS package_name,
        t.name AS template_name, pay.id AS payment_id, pay.status AS payment_record_status,
        pay.proof_stored_name, pay.proof_mime_type, pay.proof_filename,
        pay.reject_reason, pm.name AS payment_method_name
@@ -84,6 +87,8 @@ UPDATE orders
 SET payment_status = 'paid',
     status = 'paid',
     work_status = 'processing',
+    activated_at = COALESCE(activated_at, CURRENT_TIMESTAMP),
+    expires_at = COALESCE(expires_at, datetime(CURRENT_TIMESTAMP, '+30 days')),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND payment_status = 'payment_submitted'
   AND work_status = 'waiting_payment';

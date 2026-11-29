@@ -32,6 +32,7 @@ type AdminOrdersPageData struct {
 type AdminOrderPageData struct {
 	Page  PageData
 	Order storage.AdminOrder
+	Audit []storage.AdminAuditEntry
 	Error string
 }
 
@@ -116,11 +117,17 @@ templ paymentUploadForm(data OrderCheckoutData) {
 						if method.AccountHolder != "" {
 							<p class="mt-1 text-sm text-ink-muted">Atas nama { method.AccountHolder }</p>
 						}
-						<p class="mt-3 whitespace-pre-line text-sm text-ink-muted">{ method.Instructions }</p>
-					</details>
+									if method.ID == "qris" {
+										<img src="/static/images/qris.jpg" alt="QRIS SUKAMOTO" class="mt-4 max-h-96 w-full max-w-sm rounded-lg border border-line object-contain"/>
+									}
+									<p class="mt-3 whitespace-pre-line text-sm text-ink-muted">{ method.Instructions }</p>
+								</details>
 				}
 			</div>
 			<p class="text-lg font-semibold">Total pembayaran: { FormatIDR(data.Order.PriceCents) }</p>
+			if data.Order.PaymentCodeCents > 0 {
+				<p class="text-sm text-ink-muted">Kode unik: <strong class="text-gold">{ fmt.Sprintf("%03d", data.Order.PaymentCodeCents) }</strong>. Nominal sudah termasuk kode unik agar pembayaran dapat dicocokkan otomatis.</p>
+			}
 			<label class="form-label">
 				<span>Unggah bukti pembayaran (JPG, PNG, atau WEBP; maks. 5 MB)</span>
 				<input class="form-input" type="file" name="payment_proof" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required/>
@@ -169,7 +176,7 @@ templ trackContent(data TrackingPageData) {
 					</div>
 				}
 				if data.Order.InvitationSlug != "" {
-					<a class="btn btn-primary mt-5 w-full" href={ templ.SafeURL("https://" + data.Order.InvitationSlug + ".invite.sukamoto.web.id") }>Buka undangan</a>
+					<a class="btn btn-primary mt-5 w-full" href={ templ.SafeURL("/wedding/" + data.Order.InvitationSlug) }>Buka undangan</a>
 				}
 			</div>
 		}
@@ -258,6 +265,7 @@ templ adminOrderDetailContent(data AdminOrderPageData) {
 		<p class="mt-6 text-xs font-semibold uppercase tracking-[0.3em] text-gold">Detail pesanan</p>
 		<h1 class="mt-2 font-serif text-3xl">{ data.Order.OrderNumber }</h1>
 		<a class="btn btn-outline mt-4" href={ templ.SafeURL("/admin/orders/" + url.PathEscape(data.Order.OrderNumber) + "/invitation") }>Lihat draft undangan</a>
+		<a class="btn btn-primary ml-2 mt-4" href={ templ.SafeURL("/admin/orders/" + url.PathEscape(data.Order.OrderNumber) + "/publish") }>Kelola publikasi</a>
 		if data.Error != "" {
 			<p role="alert" class="mt-5 rounded-lg border border-red-900 bg-red-950/50 p-3 text-sm text-red-200">{ data.Error }</p>
 		}
@@ -331,5 +339,32 @@ templ adminOrderDetailContent(data AdminOrderPageData) {
 				</form>
 			}
 		</div>
+		if len(data.Audit) > 0 {
+				<div class="card mt-6 p-5 sm:p-7">
+					<h2 class="font-serif text-2xl">Riwayat audit</h2>
+					<div class="mt-4 space-y-3">
+						for _, entry := range data.Audit {
+							<div class="rounded-lg border border-line p-4">
+								<div class="flex flex-wrap items-start justify-between gap-2">
+									<p class="text-sm font-semibold">{ entry.ActorName }</p>
+									<p class="text-xs text-ink-muted">{ entry.CreatedAt }</p>
+								</div>
+								if entry.Decision != "" {
+									if entry.Decision == "approved" {
+										<p class="mt-2 text-sm text-emerald-400">Pembayaran disetujui</p>
+									} else {
+										<p class="mt-2 text-sm text-red-300">Pembayaran ditolak</p>
+									}
+								} else if entry.OldWorkStatus != "" || entry.NewWorkStatus != "" {
+									<p class="mt-2 text-sm">{ statusLabel(entry.OldPaymentStatus) } → { statusLabel(entry.NewPaymentStatus) } · { statusLabel(entry.OldWorkStatus) } → { statusLabel(entry.NewWorkStatus) }</p>
+								}
+								if entry.Note != "" {
+									<p class="mt-2 whitespace-pre-line text-sm text-ink-muted">{ entry.Note }</p>
+								}
+							</div>
+						}
+					</div>
+				</div>
+		}
 	</section>
 }

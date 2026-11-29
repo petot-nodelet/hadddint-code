@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base32"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"regexp"
@@ -28,27 +29,28 @@ var (
 )
 
 type GuestOrder struct {
-	ID              int64
-	OrderNumber     string
-	TrackingCode    string
-	CustomerName    string
-	CustomerContact string
-	PublicName      string
-	PriceCents      int64
-	PaymentStatus   string
-	WorkStatus      string
-	PublicNote      string
-	InvitationSlug  string
-	DraftData       string
-	DraftAccessHash []byte
-	CreatedAt       string
-	UpdatedAt       string
-	PackageID       string
-	PackageName     string
-	TemplateID      string
-	TemplateName    string
-	RejectReason    string
-	ProofStoredName string
+	ID               int64
+	OrderNumber      string
+	TrackingCode     string
+	CustomerName     string
+	CustomerContact  string
+	PublicName       string
+	PriceCents       int64
+	PaymentStatus    string
+	WorkStatus       string
+	PublicNote       string
+	InvitationSlug   string
+	DraftData        string
+	DraftAccessHash  []byte
+	CreatedAt        string
+	UpdatedAt        string
+	PackageID        string
+	PackageName      string
+	TemplateID       string
+	TemplateName     string
+	RejectReason     string
+	ProofStoredName  string
+	PaymentCodeCents int64
 }
 
 type CreatedGuestOrder struct {
@@ -70,29 +72,31 @@ type TrackedOrder struct {
 }
 
 type AdminOrder struct {
-	ID                  int64
-	OrderNumber         string
-	TrackingCode        string
-	CustomerName        string
-	CustomerContact     string
-	PublicName          string
-	PriceCents          int64
-	PaymentStatus       string
-	WorkStatus          string
-	PublicNote          string
-	InternalNote        string
-	InvitationSlug      string
-	CreatedAt           string
-	UpdatedAt           string
-	PackageName         string
-	TemplateName        string
-	PaymentID           int64
-	PaymentRecordStatus string
-	ProofStoredName     string
-	ProofMimeType       string
-	ProofFilename       string
-	RejectReason        string
-	PaymentMethodName   string
+	ID                     int64
+	OrderNumber            string
+	TrackingCode           string
+	CustomerName           string
+	CustomerContact        string
+	PublicName             string
+	PriceCents             int64
+	PaymentStatus          string
+	WorkStatus             string
+	PublicNote             string
+	InternalNote           string
+	InvitationSlug         string
+	InvitationReviewStatus string
+	InvitationReviewNote   string
+	CreatedAt              string
+	UpdatedAt              string
+	PackageName            string
+	TemplateName           string
+	PaymentID              int64
+	PaymentRecordStatus    string
+	ProofStoredName        string
+	ProofMimeType          string
+	ProofFilename          string
+	RejectReason           string
+	PaymentMethodName      string
 }
 
 type PaymentMethod struct {
@@ -102,6 +106,27 @@ type PaymentMethod struct {
 	AccountNumber string
 	AccountHolder string
 	Instructions  string
+}
+
+type AdminDashboardStats struct {
+	TotalOrders         int64
+	PendingPayments     int64
+	PaidOrders          int64
+	ProcessingOrders    int64
+	TotalPaidRevenue    int64
+	PaymentReviewsToday int64
+}
+
+type AdminAuditEntry struct {
+	CreatedAt        string
+	ActorName        string
+	ActorType        string
+	Decision         string
+	OldPaymentStatus string
+	NewPaymentStatus string
+	OldWorkStatus    string
+	NewWorkStatus    string
+	Note             string
 }
 
 func GenerateTrackingCode() (string, error) {
@@ -197,6 +222,9 @@ func (db *DB) CreateGuestOrder(ctx context.Context, packageID, templateID, custo
 			if id < 1 {
 				return nil, fmt.Errorf("create guest order: invalid database identifier")
 			}
+			if err := db.allocatePaymentReference(ctx, id); err != nil {
+				return nil, fmt.Errorf("allocate unique payment reference: %w", err)
+			}
 			return &CreatedGuestOrder{OrderNumber: orderNumber, TrackingCode: trackingCode}, nil
 		}
 		if errors.Is(err, sql.ErrNoRows) {
@@ -207,6 +235,121 @@ func (db *DB) CreateGuestOrder(ctx context.Context, packageID, templateID, custo
 	return nil, fmt.Errorf("create guest order: could not generate unique order codes after 5 attempts")
 }
 
+func (db *DB) allocatePaymentReference(ctx context.Context, orderID int64) error {
+	var basePrice int64
+	if err := db.SQL.QueryRowContext(ctx, "SELECT price_cents FROM orders WHERE id = ?", orderID).Scan(&basePrice); err != nil {
+		return err
+	}
+	for range 20 {
+		raw := make([]byte, 2)
+		if _, err := rand.Read(raw); err != nil {
+			return err
+		}
+		code := int64(100) + int64(binary.BigEndian.Uint16(raw)%900)
+		var inUse int
+		if err := db.SQL.QueryRowContext(ctx,
+			`SELECT count(*) FROM orders
+			 WHERE payment_code_cents = ? AND payment_status IN ('pending_payment','payment_submitted','payment_rejected')`,
+			code,
+		).Scan(&inUse); err != nil {
+			return err
+		}
+		if inUse > 0 {
+			continue
+		}
+		if _, err := db.SQL.ExecContext(ctx,
+			"UPDATE orders SET payment_code_cents = ?, price_cents = ? WHERE id = ?",
+			code, basePrice+code, orderID,
+		); err != nil {
+			return err
+		}
+		return nil
+	}
+	return fmt.Errorf("could not allocate a unique payment reference")
+}
+
+func (db *DB) GetAdminDashboardStats(ctx context.Context) (AdminDashboardStats, error) {
+	var stats AdminDashboardStats
+	queries := []struct {
+		query string
+		dest  *int64
+	}{
+		{"SELECT count(*) FROM orders", &stats.TotalOrders},
+		{"SELECT count(*) FROM orders WHERE payment_status IN ('pending_payment','payment_submitted','payment_rejected')", &stats.PendingPayments},
+		{"SELECT count(*) FROM orders WHERE payment_status = 'paid'", &stats.PaidOrders},
+		{"SELECT count(*) FROM orders WHERE work_status = 'processing'", &stats.ProcessingOrders},
+		{"SELECT COALESCE(sum(price_cents),0) FROM orders WHERE payment_status = 'paid'", &stats.TotalPaidRevenue},
+		{"SELECT count(*) FROM payment_reviews WHERE created_at >= date('now')", &stats.PaymentReviewsToday},
+	}
+	for _, item := range queries {
+		if err := db.SQL.QueryRowContext(ctx, item.query).Scan(item.dest); err != nil {
+			return AdminDashboardStats{}, fmt.Errorf("load admin dashboard statistic: %w", err)
+		}
+	}
+	return stats, nil
+}
+
+func (db *DB) ListOrderAuditEntries(ctx context.Context, orderID int64) ([]AdminAuditEntry, error) {
+	rows, err := db.SQL.QueryContext(ctx, `
+		WITH audit AS (
+			SELECT h.created_at,
+			       COALESCE(u.full_name, 'Sistem') AS actor_name,
+			       h.actor_type,
+			       '' AS decision,
+			       h.old_payment_status,
+			       h.new_payment_status,
+			       h.old_work_status,
+			       h.new_work_status,
+			       h.note
+			FROM order_status_history h
+			LEFT JOIN users u ON u.id = h.actor_user_id
+			WHERE h.order_id = ?
+			UNION ALL
+			SELECT pr.created_at,
+			       COALESCE(u.full_name, 'Admin') AS actor_name,
+			       'admin' AS actor_type,
+			       pr.decision,
+			       '' AS old_payment_status,
+			       '' AS new_payment_status,
+			       '' AS old_work_status,
+			       '' AS new_work_status,
+			       pr.reason
+			FROM payment_reviews pr
+			LEFT JOIN users u ON u.id = pr.admin_id
+			WHERE pr.order_id = ?
+		)
+		SELECT * FROM audit
+		ORDER BY created_at DESC
+		LIMIT 100`, orderID, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("list order audit entries: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]AdminAuditEntry, 0)
+	for rows.Next() {
+		var entry AdminAuditEntry
+		if err := rows.Scan(
+			&entry.CreatedAt,
+			&entry.ActorName,
+			&entry.ActorType,
+			&entry.Decision,
+			&entry.OldPaymentStatus,
+			&entry.NewPaymentStatus,
+			&entry.OldWorkStatus,
+			&entry.NewWorkStatus,
+			&entry.Note,
+		); err != nil {
+			return nil, fmt.Errorf("scan order audit entry: %w", err)
+		}
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate order audit entries: %w", err)
+	}
+	return entries, nil
+}
+
 func (db *DB) GetGuestOrderByNumber(ctx context.Context, orderNumber string) (*GuestOrder, error) {
 	row, err := db.Queries.GetGuestOrderByNumber(ctx, sql.NullString{String: orderNumber, Valid: true})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -214,6 +357,10 @@ func (db *DB) GetGuestOrderByNumber(ctx context.Context, orderNumber string) (*G
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get guest order: %w", err)
+	}
+	var paymentCode int64
+	if err := db.SQL.QueryRowContext(ctx, "SELECT payment_code_cents FROM orders WHERE id = ?", row.ID).Scan(&paymentCode); err != nil {
+		return nil, fmt.Errorf("get guest order payment reference: %w", err)
 	}
 	return &GuestOrder{
 		ID: row.ID, OrderNumber: row.OrderNumber.String, TrackingCode: row.TrackingCode.String,
@@ -224,6 +371,7 @@ func (db *DB) GetGuestOrderByNumber(ctx context.Context, orderNumber string) (*G
 		PackageID: row.PackageID, PackageName: row.PackageName,
 		TemplateID: row.TemplateID, TemplateName: row.TemplateName,
 		RejectReason: row.RejectReason, ProofStoredName: row.ProofStoredName,
+		PaymentCodeCents: paymentCode,
 	}, nil
 }
 

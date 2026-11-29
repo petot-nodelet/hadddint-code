@@ -180,6 +180,99 @@ func postPaymentProof(t *testing.T, client *http.Client, target, csrf, method, f
 	return response
 }
 
+func TestHealthEndpoint(t *testing.T) {
+	_, server := testServer(t)
+	response, err := http.Get(server.URL + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /health status = %d, want 200", response.StatusCode)
+	}
+	body := readBody(t, response)
+	if body != "ok" {
+		t.Fatalf("GET /health body = %q, want ok", body)
+	}
+}
+
+func TestPublicInvitationRequiresPublishedOrder(t *testing.T) {
+	db, server := testServer(t)
+	client := newTestClient(t)
+	orderNumber, _, _ := createGuestOrderForTest(t, client, server, "S01", "silver")
+
+	draft, err := db.GetInvitationOrder(context.Background(), orderNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveInvitationDraft(context.Background(), draft.ID, draft.DraftVersion,
+		`{"schema_version":1,"modules":{"settings":{"fields":{"slug":"public-test"}}}}`,
+		"public-test"); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := client.Get(server.URL + "/wedding/public-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("unpublished invitation status = %d, want 404", response.StatusCode)
+	}
+
+	if _, err := db.SQL.Exec(`UPDATE orders SET published_at = CURRENT_TIMESTAMP,
+		activated_at = CURRENT_TIMESTAMP,
+		expires_at = datetime(CURRENT_TIMESTAMP, '+30 days'),
+		payment_status = 'paid', work_status = 'published',
+		invitation_review_status = 'ready' WHERE order_number = ?`, orderNumber); err != nil {
+		t.Fatal(err)
+	}
+	response, err = client.Get(server.URL + "/wedding/public-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		body := readBody(t, response)
+		t.Fatalf("published invitation status = %d, want 200: %s", response.StatusCode, body)
+	}
+	body := readBody(t, response)
+	if !strings.Contains(body, "Undangan pernikahan") || !strings.Contains(body, "public-test") {
+		t.Fatalf("published invitation response did not contain public page content")
+	}
+	if _, err := db.SQL.Exec(`UPDATE orders SET expires_at = datetime(CURRENT_TIMESTAMP, '-1 day') WHERE order_number = ?`, orderNumber); err != nil {
+		t.Fatal(err)
+	}
+	response, err = client.Get(server.URL + "/wedding/public-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusGone {
+		t.Fatalf("expired invitation status = %d, want 410", response.StatusCode)
+	}
+}
+
+func TestQRISAssetAndPaymentMethod(t *testing.T) {
+	db, server := testServer(t)
+	response, err := http.Get(server.URL + "/static/images/qris.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("QRIS asset status = %d, want 200", response.StatusCode)
+	}
+
+	var accountNumber, accountHolder string
+	if err := db.SQL.QueryRow(`SELECT account_number, account_holder FROM payment_methods WHERE id = 'qris'`).Scan(&accountNumber, &accountHolder); err != nil {
+		t.Fatal(err)
+	}
+	if accountNumber != "ID1020037665285" || accountHolder != "Griya Cellular" {
+		t.Fatalf("QRIS account = %q / %q", accountNumber, accountHolder)
+	}
+}
+
 func TestCustomerAccountRoutesAreDeprecated(t *testing.T) {
 	_, server := testServer(t)
 	client := newTestClient(t)
@@ -705,15 +798,15 @@ func TestGuestOrderCreationAndTracking(t *testing.T) {
 		t.Fatal("checkout did not show the selected template, package, and tracking code")
 	}
 	var selectedPackage, selectedTemplate, orderNumber, trackingCode, paymentStatus, workStatus string
-	var selectedPrice int64
+	var selectedPrice, selectedPaymentCode int64
 	var userID sql.NullInt64
-	if err := db.SQL.QueryRow(`SELECT package_id, template_id, order_number, tracking_code, price_cents, payment_status, work_status, user_id FROM orders WHERE order_number = ?`, response.Request.URL.Path[len("/orders/"):]).Scan(&selectedPackage, &selectedTemplate, &orderNumber, &trackingCode, &selectedPrice, &paymentStatus, &workStatus, &userID); err != nil {
+	if err := db.SQL.QueryRow(`SELECT package_id, template_id, order_number, tracking_code, price_cents, payment_code_cents, payment_status, work_status, user_id FROM orders WHERE order_number = ?`, response.Request.URL.Path[len("/orders/"):]).Scan(&selectedPackage, &selectedTemplate, &orderNumber, &trackingCode, &selectedPrice, &selectedPaymentCode, &paymentStatus, &workStatus, &userID); err != nil {
 		t.Fatal(err)
 	}
 	if selectedPackage != "gold" || selectedTemplate != "G01" {
 		t.Fatalf("saved order selection = %s/%s, want gold/G01", selectedPackage, selectedTemplate)
 	}
-	if selectedPrice != 35000000 || paymentStatus != "pending_payment" || workStatus != "waiting_payment" || userID.Valid {
+	if selectedPrice < 35000100 || selectedPrice > 35000999 || selectedPaymentCode < 100 || selectedPaymentCode > 999 || paymentStatus != "pending_payment" || workStatus != "waiting_payment" || userID.Valid {
 		t.Fatalf("guest order state = price:%d payment:%s work:%s user:%v", selectedPrice, paymentStatus, workStatus, userID)
 	}
 	if !storage.ValidTrackingCode(trackingCode) || orderNumber == "" {

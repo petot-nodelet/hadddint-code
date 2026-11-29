@@ -682,23 +682,20 @@ func Footer() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "<footer class=\"mt-20 border-t border-line bg-ink text-canvas\"><div class=\"mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:grid-cols-3 sm:px-6\"><div><p class=\"font-serif text-2xl\">SUKAMOTO</p><p class=\"mt-3 max-w-xs text-sm leading-relaxed text-canvas/70\">Platform jasa pembuatan undangan pernikahan digital. Elegan, personal, dan mudah dibagikan.</p></div><div><p class=\"text-sm font-semibold uppercase tracking-widest text-gold\">Layanan</p><ul class=\"mt-4 space-y-2 text-sm text-canvas/80\"><li><a class=\"hover:text-gold\" href=\"/templates\">Katalog Template</a></li><li><a class=\"hover:text-gold\" href=\"/#pricing\">Paket Harga</a></li><li><a class=\"hover:text-gold\" href=\"/#how\">Cara Kerja</a></li><li><a class=\"hover:text-gold\" href=\"/templates\">Buat Undangan</a></li></ul></div><div><p class=\"text-sm font-semibold uppercase tracking-widest text-gold\">Kontak</p><ul class=\"mt-4 space-y-2 text-sm text-canvas/80\"><li>WhatsApp: +62 812-0000-0000</li><li>Instagram: ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "<footer class=\"mt-20 border-t border-line bg-ink text-canvas\"><div class=\"mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:grid-cols-3 sm:px-6\"><div><p class=\"font-serif text-2xl\">SUKAMOTO</p><p class=\"mt-3 max-w-xs text-sm leading-relaxed text-canvas/70\">Platform jasa pembuatan undangan pernikahan digital. Elegan, personal, dan mudah dibagikan.</p></div><div><p class=\"text-sm font-semibold uppercase tracking-widest text-gold\">Layanan</p><ul class=\"mt-4 space-y-2 text-sm text-canvas/80\"><li><a class=\"hover:text-gold\" href=\"/templates\">Katalog Template</a></li><li><a class=\"hover:text-gold\" href=\"/#pricing\">Paket Harga</a></li><li><a class=\"hover:text-gold\" href=\"/#how\">Cara Kerja</a></li><li><a class=\"hover:text-gold\" href=\"/templates\">Buat Undangan</a></li></ul></div><div><p class=\"text-sm font-semibold uppercase tracking-widest text-gold\">Kontak</p><ul class=\"mt-4 space-y-2 text-sm text-canvas/80\"><li><a class=\"hover:text-gold\" href=\"https://wa.me/6285156918852\" target=\"_blank\" rel=\"noopener noreferrer\">WhatsApp: 085156918852</a></li><li><a class=\"hover:text-gold\" href=\"https://instagram.com/sukaamotoo\" target=\"_blank\" rel=\"noopener noreferrer\">Instagram: ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templ.Raw("@sukamoto.wedding").Render(ctx, templ_7745c5c3_Buffer)
+		var templ_7745c5c3_Var32 string
+		templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs("@sukaamotoo")
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/pages_landing.templ`, Line: 239, Col: 144}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "</li><li>TikTok: ")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templ.Raw("@sukamoto.wedding").Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "</li><li>Email: halo@sukamoto.web.id</li></ul></div></div><div class=\"border-t border-canvas/10 py-5 text-center text-xs text-canvas/50\">© 2026 SUKAMOTO Digital Wedding Invitation. All rights reserved.</div></footer>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "</a></li><li>Email: halo@sukamoto.web.id</li></ul></div></div><div class=\"border-t border-canvas/10 py-5 text-center text-xs text-canvas/50\">© 2026 SUKAMOTO Digital Wedding Invitation. All rights reserved.</div></footer>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

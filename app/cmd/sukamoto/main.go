@@ -43,11 +43,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	staticDir := os.Getenv("STATIC_DIR")
-	if staticDir == "" {
-		staticDir = ".."
-	}
-	handler, err := web.NewServer(db, sessionManager, staticDir)
+	handler, err := web.NewServer(db, sessionManager, cfg.StaticDir)
 	if err != nil {
 		return err
 	}
@@ -56,7 +52,10 @@ func run() error {
 		Addr:              cfg.Address,
 		Handler:           handler.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

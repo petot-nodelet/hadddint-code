@@ -57,8 +57,8 @@ func (q *Queries) CreateGuestOrder(ctx context.Context, arg CreateGuestOrderPara
 const getAdminOrderByNumber = `-- name: GetAdminOrderByNumber :one
 SELECT o.id, o.order_number, o.tracking_code, o.customer_name, o.customer_contact,
        o.public_name, o.price_cents, o.payment_status, o.work_status, o.public_note,
-       o.internal_note,
-       o.invitation_slug, o.created_at, o.updated_at, p.name AS package_name,
+       o.internal_note, o.invitation_slug, o.invitation_review_status,
+       o.invitation_review_note, o.created_at, o.updated_at, p.name AS package_name,
        t.name AS template_name, pay.id AS payment_id, pay.status AS payment_record_status,
        pay.proof_stored_name, pay.proof_mime_type, pay.proof_filename,
        pay.reject_reason, pm.name AS payment_method_name
@@ -71,29 +71,31 @@ WHERE o.order_number = ?
 `
 
 type GetAdminOrderByNumberRow struct {
-	ID                  int64          `json:"id"`
-	OrderNumber         sql.NullString `json:"order_number"`
-	TrackingCode        sql.NullString `json:"tracking_code"`
-	CustomerName        string         `json:"customer_name"`
-	CustomerContact     string         `json:"customer_contact"`
-	PublicName          string         `json:"public_name"`
-	PriceCents          int64          `json:"price_cents"`
-	PaymentStatus       string         `json:"payment_status"`
-	WorkStatus          string         `json:"work_status"`
-	PublicNote          string         `json:"public_note"`
-	InternalNote        string         `json:"internal_note"`
-	InvitationSlug      sql.NullString `json:"invitation_slug"`
-	CreatedAt           string         `json:"created_at"`
-	UpdatedAt           string         `json:"updated_at"`
-	PackageName         string         `json:"package_name"`
-	TemplateName        string         `json:"template_name"`
-	PaymentID           sql.NullInt64  `json:"payment_id"`
-	PaymentRecordStatus sql.NullString `json:"payment_record_status"`
-	ProofStoredName     sql.NullString `json:"proof_stored_name"`
-	ProofMimeType       sql.NullString `json:"proof_mime_type"`
-	ProofFilename       sql.NullString `json:"proof_filename"`
-	RejectReason        sql.NullString `json:"reject_reason"`
-	PaymentMethodName   sql.NullString `json:"payment_method_name"`
+	ID                     int64          `json:"id"`
+	OrderNumber            sql.NullString `json:"order_number"`
+	TrackingCode           sql.NullString `json:"tracking_code"`
+	CustomerName           string         `json:"customer_name"`
+	CustomerContact        string         `json:"customer_contact"`
+	PublicName             string         `json:"public_name"`
+	PriceCents             int64          `json:"price_cents"`
+	PaymentStatus          string         `json:"payment_status"`
+	WorkStatus             string         `json:"work_status"`
+	PublicNote             string         `json:"public_note"`
+	InternalNote           string         `json:"internal_note"`
+	InvitationSlug         sql.NullString `json:"invitation_slug"`
+	InvitationReviewStatus string         `json:"invitation_review_status"`
+	InvitationReviewNote   string         `json:"invitation_review_note"`
+	CreatedAt              string         `json:"created_at"`
+	UpdatedAt              string         `json:"updated_at"`
+	PackageName            string         `json:"package_name"`
+	TemplateName           string         `json:"template_name"`
+	PaymentID              sql.NullInt64  `json:"payment_id"`
+	PaymentRecordStatus    sql.NullString `json:"payment_record_status"`
+	ProofStoredName        sql.NullString `json:"proof_stored_name"`
+	ProofMimeType          sql.NullString `json:"proof_mime_type"`
+	ProofFilename          sql.NullString `json:"proof_filename"`
+	RejectReason           sql.NullString `json:"reject_reason"`
+	PaymentMethodName      sql.NullString `json:"payment_method_name"`
 }
 
 func (q *Queries) GetAdminOrderByNumber(ctx context.Context, orderNumber sql.NullString) (GetAdminOrderByNumberRow, error) {
@@ -112,6 +114,8 @@ func (q *Queries) GetAdminOrderByNumber(ctx context.Context, orderNumber sql.Nul
 		&i.PublicNote,
 		&i.InternalNote,
 		&i.InvitationSlug,
+		&i.InvitationReviewStatus,
+		&i.InvitationReviewNote,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PackageName,
@@ -300,7 +304,10 @@ LEFT JOIN payments AS pay ON pay.order_id = o.id
 LEFT JOIN payment_methods AS pm ON pm.id = pay.payment_method_id
 WHERE (CAST(?1 AS TEXT) = ''
        OR COALESCE(o.order_number, '') LIKE '%' || CAST(?1 AS TEXT) || '%'
-       OR COALESCE(o.tracking_code, '') LIKE '%' || CAST(?1 AS TEXT) || '%')
+       OR COALESCE(o.tracking_code, '') LIKE '%' || CAST(?1 AS TEXT) || '%'
+       OR COALESCE(o.customer_name, '') LIKE '%' || CAST(?1 AS TEXT) || '%'
+       OR COALESCE(o.customer_contact, '') LIKE '%' || CAST(?1 AS TEXT) || '%'
+       OR COALESCE(o.public_name, '') LIKE '%' || CAST(?1 AS TEXT) || '%')
   AND (CAST(?2 AS TEXT) = '' OR o.payment_status = CAST(?2 AS TEXT))
   AND (CAST(?3 AS TEXT) = '' OR o.work_status = CAST(?3 AS TEXT))
 ORDER BY o.id DESC
@@ -452,6 +459,8 @@ UPDATE orders
 SET payment_status = 'paid',
     status = 'paid',
     work_status = 'processing',
+    activated_at = COALESCE(activated_at, CURRENT_TIMESTAMP),
+    expires_at = COALESCE(expires_at, datetime(CURRENT_TIMESTAMP, '+30 days')),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND payment_status = 'payment_submitted'
   AND work_status = 'waiting_payment'

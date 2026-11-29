@@ -19,5 +19,15 @@ if [ ! -x "$GO_COMMAND" ]; then
 	exit 1
 fi
 
+if [ ! -f "$ROOT_DIR/app/go.mod" ]; then
+	echo "go.mod tidak ditemukan di $ROOT_DIR/app." >&2
+	exit 1
+fi
+
+if [ ! -d "$ROOT_DIR/app/static" ]; then
+	echo "Direktori aset static tidak ditemukan di $ROOT_DIR/app/static." >&2
+	exit 1
+fi
+
 cd "$ROOT_DIR/app"
 exec "$GO_COMMAND" run ./cmd/sukamoto

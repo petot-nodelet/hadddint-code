@@ -12,6 +12,22 @@ app/data/uploads/
 # Local temporary / output files
 hasil.txt
 out.md
+log.txt
+*.log
+
+# Go build and test artifacts
+/app/sukamoto
+/app/sukamoto.exe
+*.test
+*.out
+coverage/
+coverage.*
+
+# IDE & editor files
+.vscode/
+.idea/
+*.swp
+*~
 
 # Environment & OS files
 .env

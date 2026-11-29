@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -56,8 +57,19 @@ func NewServer(db *storage.DB, manager *auth.Manager, staticDir string) (*Server
 	if err != nil {
 		return nil, fmt.Errorf("web: resolve static directory: %w", err)
 	}
+	if info, err := os.Stat(filepath.Join(absoluteStaticDir, "app", "static")); err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("web: static assets directory does not exist: %s", filepath.Join(absoluteStaticDir, "app", "static"))
+		}
+		return nil, fmt.Errorf("web: inspect static assets directory: %w", err)
+	} else if !info.IsDir() {
+		return nil, fmt.Errorf("web: static assets path is not a directory: %s", filepath.Join(absoluteStaticDir, "app", "static"))
+	}
 	if err := db.CleanupOrphanedInvitationMedia(context.Background(), 24*time.Hour); err != nil {
 		return nil, fmt.Errorf("web: clean orphaned invitation media: %w", err)
+	}
+	if _, err := db.ExpireDueInvitations(context.Background()); err != nil {
+		return nil, fmt.Errorf("web: expire due invitation publications: %w", err)
 	}
 	return &Server{
 		DB: db, Auth: manager, StaticDir: absoluteStaticDir,
@@ -76,6 +88,7 @@ func (s *Server) Routes() http.Handler {
 	r.Use(s.Auth.Session.LoadAndSave)
 	r.Use(s.Auth.CSRFMiddleware)
 
+	r.Get("/health", s.handleHealth)
 	r.Get("/", s.handleLanding)
 	r.Get("/login", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
@@ -94,6 +107,10 @@ func (s *Server) Routes() http.Handler {
 	r.With(s.requireRole(auth.RoleAdmin)).Get("/admin/music/{trackID}/file", s.handleAdminMusicFile)
 	r.With(s.requireRole(auth.RoleAdmin)).Get("/admin/orders", s.handleAdminOrders)
 	r.With(s.requireRole(auth.RoleAdmin)).Get("/admin/orders/{orderNumber}", s.handleAdminOrder)
+	r.With(s.requireRole(auth.RoleAdmin)).Get("/admin/orders/{orderNumber}/publish", s.handleAdminPublishPage)
+	r.With(s.requireRole(auth.RoleAdmin)).Post("/admin/orders/{orderNumber}/publish", s.handleAdminPublish)
+	r.With(s.requireRole(auth.RoleAdmin)).Post("/admin/orders/{orderNumber}/unpublish", s.handleAdminUnpublish)
+	r.With(s.requireRole(auth.RoleAdmin)).Post("/admin/orders/{orderNumber}/renew", s.handleAdminRenew)
 	r.With(s.requireRole(auth.RoleAdmin)).Get("/admin/orders/{orderNumber}/invitation", s.handleAdminInvitationReview)
 	r.With(s.requireRole(auth.RoleAdmin)).Post("/admin/orders/{orderNumber}/invitation/review", s.handleAdminInvitationReviewUpdate)
 	r.With(s.requireRole(auth.RoleAdmin)).Get("/admin/orders/{orderNumber}/invitation/preview", s.handleAdminInvitationPreview)
@@ -122,6 +139,9 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/track", s.handleTrackForm)
 	r.Post("/track", s.handleTrackSearch)
 	r.Get("/track/{code}", s.handleTrackOrder)
+	r.Get("/wedding/{slug}", s.handlePublicInvitation)
+	r.Get("/wedding/{slug}/media/{mediaID}", s.handlePublicMedia)
+	r.Get("/wedding/{slug}/music/{trackID}", s.handlePublicMusic)
 
 	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.Dir(filepath.Join(s.StaticDir, "app", "static")))))
 	r.Handle("/index/*", http.StripPrefix("/index/", http.FileServer(http.Dir(filepath.Join(s.StaticDir, "index")))))
@@ -130,6 +150,20 @@ func (s *Server) Routes() http.Handler {
 
 func gone(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Fitur akun pelanggan sudah tidak tersedia. Pesanan dapat dibuat tanpa akun.", http.StatusGone)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.DB.SQL.PingContext(ctx); err != nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte("database unavailable"))
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok"))
 }
 
 func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +229,12 @@ func (s *Server) handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "build admin dashboard", err)
 		return
 	}
-	s.render(w, r, http.StatusOK, AdminDashboard(page, s.Auth.CurrentName(r.Context())))
+	stats, err := s.DB.GetAdminDashboardStats(r.Context())
+	if err != nil {
+		s.fail(w, "load admin dashboard statistics", err)
+		return
+	}
+	s.render(w, r, http.StatusOK, AdminDashboard(page, s.Auth.CurrentName(r.Context()), stats))
 }
 
 func (s *Server) handleTemplateCatalog(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,10 @@
 package web
 
+import (
+	"fmt"
+	"github.com/sukamoto/app/internal/storage"
+)
+
 type AuthPageData struct {
 	Page  PageData
 	Error string
@@ -33,16 +38,26 @@ templ adminLoginContent(data AuthPageData) {
 	</section>
 }
 
-templ AdminDashboard(page PageData, name string) {
-	@Layout(page, adminDashboardContent(name))
+templ AdminDashboard(page PageData, name string, stats storage.AdminDashboardStats) {
+	@Layout(page, adminDashboardContent(name, stats))
 }
 
-templ adminDashboardContent(name string) {
+templ adminDashboardContent(name string, stats storage.AdminDashboardStats) {
 	<section class="mx-auto max-w-6xl px-4 py-12 sm:px-6">
 		<p class="text-xs font-semibold uppercase tracking-[0.3em] text-gold">Area administrator</p>
 		<h1 class="mt-3 font-serif text-3xl">Selamat datang, { name }</h1>
 		<p class="mt-4 text-ink-muted">Kelola pesanan dan verifikasi pembayaran dari satu tempat.</p>
-		<a href="/admin/orders" class="btn btn-primary mt-7">Lihat pesanan</a>
-		<a href="/admin/music" class="btn btn-outline ml-2 mt-7">Kelola musik</a>
+		<div class="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+			<div class="card p-4"><p class="text-xs text-ink-muted">Total pesanan</p><p class="mt-2 font-serif text-2xl">{ fmt.Sprint(stats.TotalOrders) }</p></div>
+			<div class="card p-4"><p class="text-xs text-ink-muted">Perlu pembayaran</p><p class="mt-2 font-serif text-2xl">{ fmt.Sprint(stats.PendingPayments) }</p></div>
+			<div class="card p-4"><p class="text-xs text-ink-muted">Lunas</p><p class="mt-2 font-serif text-2xl">{ fmt.Sprint(stats.PaidOrders) }</p></div>
+			<div class="card p-4"><p class="text-xs text-ink-muted">Diproses</p><p class="mt-2 font-serif text-2xl">{ fmt.Sprint(stats.ProcessingOrders) }</p></div>
+			<div class="card p-4"><p class="text-xs text-ink-muted">Review hari ini</p><p class="mt-2 font-serif text-2xl">{ fmt.Sprint(stats.PaymentReviewsToday) }</p></div>
+			<div class="card p-4"><p class="text-xs text-ink-muted">Pendapatan lunas</p><p class="mt-2 text-lg font-semibold">{ FormatIDR(stats.TotalPaidRevenue) }</p></div>
+		</div>
+		<div class="mt-7 flex flex-wrap gap-3">
+			<a href="/admin/orders" class="btn btn-primary">Lihat pesanan</a>
+			<a href="/admin/music" class="btn btn-outline">Kelola musik</a>
+		</div>
 	</section>
 }

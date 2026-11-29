@@ -32,8 +32,6 @@ const (
 	maxInvitationDraftSize       = 64 << 10
 )
 
-var invitationSlugPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$`)
-
 type InvitationDraft struct {
 	SchemaVersion int                         `json:"schema_version"`
 	Modules       map[string]InvitationModule `json:"modules"`
@@ -444,7 +442,7 @@ func (s *Server) handleSaveInvitationModule(w http.ResponseWriter, r *http.Reque
 	slug := order.InvitationSlug
 	if moduleID == "settings" && features.CustomURL {
 		slug = module.Fields["slug"]
-		if slug != "" && !invitationSlugPattern.MatchString(slug) {
+		if slug != "" && !storage.InvitationSlugPattern.MatchString(slug) {
 			s.renderInvitationBuilder(w, r, order, features, moduleID, "Slug hanya boleh berisi 3-32 huruf kecil, angka, atau tanda hubung.", false, http.StatusBadRequest)
 			return
 		}
@@ -860,7 +858,7 @@ func validateBuilderField(field builderFieldSpec, value string) error {
 			return fmt.Errorf("Nilai pada %s harus berupa angka 0 sampai 99.", field.label)
 		}
 	case "slug":
-		if !invitationSlugPattern.MatchString(value) {
+		if !storage.InvitationSlugPattern.MatchString(value) {
 			return errors.New("Slug hanya boleh berisi 3-32 huruf kecil, angka, atau tanda hubung.")
 		}
 	}
